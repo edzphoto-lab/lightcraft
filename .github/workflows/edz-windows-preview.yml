@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: edz-windows-x64-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   windows:
     if: github.repository == 'edzphoto-lab/lightcraft'
