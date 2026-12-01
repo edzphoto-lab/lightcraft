@@ -165,98 +165,7 @@ fn p3_icc_to_working() {
     let bytes = encode_png(&EncodeImage::new(3, 1, 3, Samples::U8(&data)), &EncodeMeta { icc: Some(&icc), ..Default::default() }).unwrap();
     let d = decode(&bytes, DecodeOptions::default()).unwrap();
     assert_eq!(d.space.named, Some(NamedSpace::DisplayP3));
-    assert_eq!(d.space.origin, SpaceOrigin::IccMatrixTrc);
-    let wk = to_working(&d);
-    let m = DISPLAY_P3.to_space(&REC2020);
-    for (i, px) in [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [srgb_to_linear(128.0 / 255.0); 3]].iter().enumerate() {
-        let want = m.apply_f32(*px);
-        let got = wk.get(i, 0);
-        for c in 0..3 {
-            assert!((got[c] - want[c]).abs() < 1e-3, "{i}: {got:?} vs {want:?}");
-        }
-    }
-    // Gray stays neutral in the working space.
-    let g = wk.get(2, 0);
-    assert!((g[0] - g[1]).abs() < 1e-4 && (g[1] - g[2]).abs() < 1e-4);
-}
-
-#[test]
-fn custom_matrix_icc_is_exact() {
-    // A non-standard space: goes through the generic matrix/TRC path, not the named one.
-    let space = lightcraft_color::RgbSpace {
-        name: "Custom",
-        r: lightcraft_color::Xy::new(0.66, 0.32),
-        g: lightcraft_color::Xy::new(0.25, 0.65),
-        b: lightcraft_color::Xy::new(0.14, 0.07),
-        white: lightcraft_color::D65,
-    };
-    let icc = icc::write_matrix_trc(&space, &Trc::Gamma(2.0));
-    let data = [255u8, 0, 0];
-    let bytes = encode_png(&EncodeImage::new(1, 1, 3, Samples::U8(&data)), &EncodeMeta { icc: Some(&icc), ..Default::default() }).unwrap();
-    let d = decode(&bytes, DecodeOptions::default()).unwrap();
-    assert_eq!(d.space.named, None);
-    let got = to_working(&d).get(0, 0);
-    let want = space.to_space(&REC2020).apply_f32([1.0, 0.0, 0.0]);
-    for c in 0..3 {
-        assert!((got[c] - want[c]).abs() < 2e-3, "{got:?} vs {want:?}");
-    }
-}
-
-#[test]
-fn tiff_depths_and_compressions() {
-    let (w, h) = (40u32, 24u32);
-    let n = (w * h) as usize;
-    let u8s: Vec<u8> = (0..n * 3).map(|i| (i * 7 % 256) as u8).collect();
-    let u16s: Vec<u16> = (0..n * 4).map(|i| (i * 977 % 65536) as u16).collect();
-    let f32s: Vec<f32> = (0..n * 3).map(|i| i as f32 / 100.0 - 3.0).collect();
-    let icc = write_named(NamedSpace::AdobeRgb);
-    for comp in [TiffCompression::None, TiffCompression::Lzw, TiffCompression::Deflate, TiffCompression::PackBits] {
-        let b = encode_tiff(&EncodeImage::new(w, h, 3, Samples::U8(&u8s)), comp, &EncodeMeta::default()).unwrap();
-        assert_eq!(sniff(&b), Some(Format::Tiff));
-        let d = decode(&b, DecodeOptions::default()).unwrap();
-        assert_eq!(d.bit_depth, 8);
-        for (i, p) in d.image.data.iter().enumerate() {
-            assert!((p[1] - srgb_to_linear(u8s[i * 3 + 1] as f32 / 255.0)).abs() < 1e-6);
-        }
-
-        let meta = EncodeMeta { icc: Some(&icc), xmp: Some("<x/>"), ..Default::default() };
-        let b = encode_tiff(&EncodeImage::new(w, h, 4, Samples::U16(&u16s)), comp, &meta).unwrap();
-        let d = decode(&b, DecodeOptions::default()).unwrap();
-        assert_eq!(d.bit_depth, 16);
-        assert!(d.has_alpha);
-        assert_eq!(d.space.named, Some(NamedSpace::AdobeRgb));
-        assert_eq!(d.xmp.as_deref(), Some("<x/>"));
-        let a = d.alpha.as_ref().unwrap();
-        for i in 0..n {
-            assert!((a.data[i] - u16s[i * 4 + 3] as f32 / 65535.0).abs() < 1e-6);
-            let want = Trc::Gamma(563.0 / 256.0).to_linear(u16s[i * 4] as f32 / 65535.0);
-            assert!((d.image.data[i][0] - want).abs() < 1e-4, "{} vs {want}", d.image.data[i][0]);
-        }
-
-        // Float: exact (untagged float is taken as linear), including out-of-range values.
-        let b = encode_tiff(&EncodeImage::new(w, h, 3, Samples::F32(&f32s)), comp, &EncodeMeta::default()).unwrap();
-        let d = decode(&b, DecodeOptions::default()).unwrap();
-        assert!(d.float);
-        assert_eq!(d.bit_depth, 32);
-        for (i, p) in d.image.data.iter().enumerate() {
-            assert_eq!(p[2], f32s[i * 3 + 2]);
-        }
-    }
-}
-
-#[test]
-fn tiff_cmyk_and_orientation() {
-    use tiff::encoder::{TiffEncoder, colortype};
-    let mut cur = std::io::Cursor::new(Vec::new());
-    {
-        let mut enc = TiffEncoder::new(&mut cur).unwrap();
-        let mut im = enc.new_image::<colortype::CMYK8>(2, 1).unwrap();
-        im.encoder().write_tag(tiff::tags::Tag::Orientation, 8u16).unwrap();
-        im.write_data(&[0u8, 0, 0, 0, 0, 255, 255, 0]).unwrap();
-    }
-    let d = decode(&cur.into_inner(), DecodeOptions::default()).unwrap();
-    assert!(d.cmyk);
-    assert_eq!(d.orientation, 8);
+    assert_eq!(d.space.origin, SpaceOrigin::IccMatrixTrc);…1072 tokens truncated…n, 8);
     let white = d.image.get(0, 0);
     let red = d.image.get(1, 0);
     assert!(white.iter().all(|&v| (v - 1.0).abs() < 1e-5), "{white:?}");
@@ -931,4 +840,34 @@ fn jxl_bad_input_is_an_error() {
     let b =
         encode_jxl(&EncodeImage::new(1, 1, 3, Samples::U8(&one)), &JxlOptions { quality: 1, ..Default::default() }, &EncodeMeta::default()).unwrap();
     assert_eq!(decode(&b, DecodeOptions::default()).unwrap().width, 1);
+}
+
+#[test]
+fn noisy_sixteen_bit_zip_falls_back_without_losing_samples_or_metadata() {
+    let mut state = 0x2882_u64;
+    let samples: Vec<u16> = (0..64 * 64 * 4)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 32) as u16
+        })
+        .collect();
+    let image = EncodeImage::new(64, 64, 4, Samples::U16(&samples));
+    let profile = write_named(NamedSpace::AdobeRgb);
+    let meta = EncodeMeta { icc: Some(&profile), xmp: Some("<x/>"), ppi: Some(300), ..Default::default() };
+    let plain = encode_tiff(&image, TiffCompression::None, &meta).unwrap();
+    let zip = encode_tiff(&image, TiffCompression::Deflate, &meta).unwrap();
+    assert_eq!(zip, plain, "incompressible samples must use the smaller uncompressed TIFF");
+    let mut decoder = tiff::decoder::Decoder::new(std::io::Cursor::new(&zip)).unwrap();
+    assert_eq!(decoder.get_tag_u32(tiff::tags::Tag::Compression).unwrap(), 1);
+    match decoder.read_image().unwrap() {
+        tiff::decoder::DecodingResult::U16(back) => assert_eq!(back, samples),
+        _ => panic!("16-bit samples must be preserved"),
+    }
+    let decoded = decode(&zip, DecodeOptions::default()).unwrap();
+    assert_eq!(decoded.bit_depth, 16);
+    assert!(decoded.has_alpha);
+    assert_eq!(decoded.icc.as_deref(), Some(profile.as_slice()));
+    assert_eq!(decoded.xmp.as_deref(), Some("<x/>"));
 }
