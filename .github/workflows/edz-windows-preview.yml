@@ -59,14 +59,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --release --locked --target x86_64-pc-windows-msvc -p lightcraft-engine --lib --features sam,denoise,lightcraft-codecs/heif export::tests -- --nocapture
           exit $LASTEXITCODE
-      - name: Repository checks
-        shell: pwsh
-        run: |
-          foreach ($check in 'layers', 'assets', 'parity', 'wasm') {
-            cargo xtask $check
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
       - name: Build installer, install, render and uninstall
+        env:
+          CARGO_BUILD_JOBS: '2'
         shell: pwsh
         run: ./packaging/windows/edz-preview.ps1 -Stage Package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -77,6 +72,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+      - name: Repository checks
+        shell: pwsh
+        run: |
+          foreach ($check in 'layers', 'assets', 'parity', 'wasm') {
+            cargo xtask $check
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:
